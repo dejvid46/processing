@@ -1,10 +1,22 @@
-import { Controller, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { v4 as uuidv4 } from 'uuid';
 import * as path from 'path';
 import { RabbitMQService } from 'src/rabbitmq/rabbirmq.service';
 import configuration from 'src/config/configuration';
+
+interface DoneMessage {
+  status: 'done',
+  output: string
+}
+
+interface ErrorMessage {
+  status: 'error',
+  error: any
+}
+
+type Message = DoneMessage | ErrorMessage;
 
 @Controller('upload')
 export class UploadController {
@@ -23,20 +35,39 @@ export class UploadController {
       }
     })
   }))
-  async uploadFile(@UploadedFile() file: Express.Multer.File) {
+  async uploadFile(
+    @UploadedFile() file: Express.Multer.File,
+    @Body('convertTo') convertTo: string,
+  ) {
 
-    let a = await this.producerService.sendMessage(configuration().RMQPattern, {
+    if (!configuration().allowedFormats.includes(convertTo)) {
+      throw new BadRequestException(
+        `Invalid format. Allowed values are: ${configuration().allowedFormats.join(', ')}`,
+      );
+    }
+
+    let convertedFile: Message = await this.producerService.sendMessage(configuration().RMQPattern, {
       filename: file.filename,
       path: `${configuration().uploads}/${file.filename}`,
-      targetFormat: 'png',
+      targetFormat: convertTo,
     });
 
-    console.log(a);
+    console.log(convertedFile);
+
+    if (convertedFile.status === "error") {
+      return {
+        status: "error",
+        error: convertedFile.error
+      };
+    }
 
     return {
-      originalName: file.originalname,
-      filename: file.filename,
-      path: file.path,
+      status: convertedFile.status,
+      body: {
+        originalName: file.originalname,
+        filename: convertedFile.output,
+        path: configuration().converted + "/" + convertedFile.output,
+      }
     };
   }
 }

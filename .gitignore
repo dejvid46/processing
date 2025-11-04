@@ -4,7 +4,8 @@
 /build
 
 # storage
-/uploads*
+/storage/uploads*
+/storage/converted*
 
 # Logs
 logs
